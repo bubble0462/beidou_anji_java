@@ -10,15 +10,33 @@ import java.util.Map;
 
 public class JwtUtils {
 
-    // 密钥 (随便写，类似于保险柜密码，别告诉别人)
-    private static final String SECRET_KEY = "beidou_secret_key_8888";
-    // 过期时间 (这里设为 24小时)
-    private static final long EXPIRATION = 1000 * 60 * 60 * 24;
+    // 默认密钥（会被 JwtConfig 覆盖）
+    private static String SECRET_KEY = "beidou_secret_key_8888";
+    // 默认过期时间 24小时（会被 JwtConfig 覆盖）
+    private static long EXPIRATION = 1000 * 60 * 60 * 24;
+
+    /**
+     * 设置密钥（由 JwtConfig 在启动时调用）
+     */
+    public static void setSecretKey(String secretKey) {
+        if (secretKey != null && !secretKey.isBlank()) {
+            SECRET_KEY = secretKey;
+        }
+    }
+
+    /**
+     * 设置过期时间（由 JwtConfig 在启动时调用）
+     */
+    public static void setExpiration(long expiration) {
+        if (expiration > 0) {
+            EXPIRATION = expiration;
+        }
+    }
 
     /**
      * 生成令牌 (登录成功后调用)
      * @param username 用户名
-     * @return String 乱码一样的字符串
+     * @return String JWT token
      */
     public static String generateToken(String username) {
         Map<String, Object> claims = new HashMap<>();
@@ -34,7 +52,7 @@ public class JwtUtils {
     /**
      * 解析令牌 (拦截器里调用)
      * @param token 前端传来的字符串
-     * @return Claims 里面包含了用户名
+     * @return Claims 里面包含了用户名，解析失败返回 null
      */
     public static Claims parseToken(String token) {
         try {

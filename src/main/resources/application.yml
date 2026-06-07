@@ -1,36 +1,41 @@
 server:
-  port: 8080                # ??????
+  port: ${SERVER_PORT:8080}
   servlet:
-    context-path: /api      # ????????????? http://localhost:8080/api/
+    context-path: ${SERVER_CONTEXT_PATH:/api}
+
 spring:
   application:
     name: beidou
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://localhost:3306/beidou_nav?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
-    username: root
-    password: 123456
+    url: ${DB_URL:jdbc:mysql://localhost:3306/beidou_nav?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:123456}
   servlet:
     multipart:
       max-file-size: 10MB
       max-request-size: 10MB
 
+# JWT 配置
+jwt:
+  secret: ${JWT_SECRET:beidou_secret_key_8888}
+  expiration: ${JWT_EXPIRATION:86400000}  # 单位：毫秒，默认 24 小时
+
+# 串口配置
 project:
   serial:
-    enable: true
-    port-name: COM25
-    baud-rate: 9600
-    data-bits: 8
-    stop-bits: 1
-    parity: 0
+    enable: ${SERIAL_ENABLE:true}
+    port-name: ${SERIAL_PORT:COM25}
+    baud-rate: ${SERIAL_BAUD_RATE:9600}
+    data-bits: ${SERIAL_DATA_BITS:8}
+    stop-bits: ${SERIAL_STOP_BITS:1}
+    parity: ${SERIAL_PARITY:0}
 
 mybatis:
   configuration:
-    #log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
     map-underscore-to-camel-case: true
   mapper-locations: classpath:mapper/*xml
 
 logging:
   level:
     org.springframework.jdbc.support.JdbcTransactionManager: debug
-

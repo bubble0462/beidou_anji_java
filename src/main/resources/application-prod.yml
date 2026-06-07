@@ -1,0 +1,29 @@
+# ============================================================# 生产环境配置# ⚠️ 敏感信息（密码、密钥）必须通过环境变量传入，不要写入此文件！## 必要环境变量：#   DB_URL          数据库连接串#   DB_USERNAME     数据库账号#   DB_PASSWORD     数据库密码#   JWT_SECRET      JWT 签名密钥（建议 32 位以上随机字符串）## 可选环境变量：#   SERVER_PORT         服务端口号（默认 8080）#   SERVER_CONTEXT_PATH 上下文路径（默认 /api）#   JWT_EXPIRATION      Token 过期时间毫秒（默认 86400000 = 24小时）#   SERIAL_ENABLE       是否启用串口（默认 true）#   SERIAL_PORT         串口号（默认 COM25）#   SERIAL_BAUD_RATE    波特率（默认 9600）## 启动示例：#   export DB_URL="jdbc:mysql://192.168.1.100:3306/beidou_nav?..."#   export DB_USERNAME="beidou_user"#   export DB_PASSWORD="your_strong_password"#   export JWT_SECRET="$(openssl rand -base64 32)"#   java -jar beidou.jar --spring.profiles.active=prod# ============================================================
+
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+# JWT 生产密钥必须通过环境变量传入
+jwt:
+  secret: ${JWT_SECRET}
+  expiration: ${JWT_EXPIRATION:3600000}  # 生产环境默认 1 小时
+
+# 串口配置（现场部署时调整）
+project:
+  serial:
+    enable: ${SERIAL_ENABLE:true}
+    port-name: ${SERIAL_PORT:COM25}
+    baud-rate: ${SERIAL_BAUD_RATE:9600}
+    data-bits: ${SERIAL_DATA_BITS:8}
+    stop-bits: ${SERIAL_STOP_BITS:1}
+    parity: ${SERIAL_PARITY:0}
+
+# 生产环境减少日志输出
+logging:
+  level:
+    root: WARN
+    com.reiatsushi.beidou: INFO
+    org.springframework.jdbc.support.JdbcTransactionManager: WARN

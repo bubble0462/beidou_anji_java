@@ -1,0 +1,32 @@
+# ============================================================
+# 开发环境配置 (本地调试)
+# 激活方式：java -jar app.jar --spring.profiles.active=dev
+#          或在 IDEA 的 Active profiles 填 dev
+# ============================================================
+
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/beidou_nav?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: 123456
+
+# JWT 使用默认密钥（开发环境方便调试）
+jwt:
+  secret: beidou_secret_key_8888
+  expiration: 86400000  # 24 小时
+
+# 串口开启，使用本地 COM25
+project:
+  serial:
+    enable: true
+    port-name: COM25
+    baud-rate: 9600
+    data-bits: 8
+    stop-bits: 1
+    parity: 0
+
+# 开发环境详细日志
+logging:
+  level:
+    com.reiatsushi.beidou: DEBUG
+    org.springframework.jdbc.support.JdbcTransactionManager: debug
