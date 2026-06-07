@@ -45,7 +45,7 @@ public class SerialPortService {
     private FenceMapper fenceMapper;
 
     private SerialPort comPort;
-    private StringBuilder serialBuffer = new StringBuilder();
+    private StringBuffer serialBuffer = new StringBuffer();
 
     // Task 4 新增：串口状态管理
     private final AtomicBoolean isConnected = new AtomicBoolean(false);

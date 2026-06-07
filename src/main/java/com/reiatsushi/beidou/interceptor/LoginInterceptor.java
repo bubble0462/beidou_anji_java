@@ -2,7 +2,7 @@ package com.reiatsushi.beidou.interceptor;
 
 import com.reiatsushi.beidou.utils.JwtUtils;
 import io.jsonwebtoken.Claims;
-import io.micrometer.common.util.StringUtils;
+import org.springframework.util.StringUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
@@ -26,7 +26,7 @@ public class LoginInterceptor implements HandlerInterceptor {
         String token = extractToken(request);
 
         // 2. 验证 Token
-        if (StringUtils.isEmpty(token)) {
+        if (!StringUtils.hasText(token)) {
             return noLoginResponse(response);
         }
 
@@ -49,13 +49,13 @@ public class LoginInterceptor implements HandlerInterceptor {
     private String extractToken(HttpServletRequest request) {
         // 标准 Bearer Token
         String authHeader = request.getHeader("Authorization");
-        if (StringUtils.isNotBlank(authHeader) && authHeader.startsWith("Bearer ")) {
+        if (StringUtils.hasText(authHeader) && authHeader.startsWith("Bearer ")) {
             return authHeader.substring(7).trim();
         }
 
         // 旧版兼容
         String tokenHeader = request.getHeader("token");
-        if (StringUtils.isNotBlank(tokenHeader)) {
+        if (StringUtils.hasText(tokenHeader)) {
             return tokenHeader.trim();
         }
 
