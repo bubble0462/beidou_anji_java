@@ -36,6 +36,10 @@ mybatis:
     map-underscore-to-camel-case: true
   mapper-locations: classpath:mapper/*xml
 
+# CORS 配置
+cors:
+  allowed-origins: "*"
+
 logging:
   level:
     org.springframework.jdbc.support.JdbcTransactionManager: debug

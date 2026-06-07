@@ -14,28 +14,18 @@ public class LoginInterceptor implements HandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
 
-        // ==========================================
-        // 🚨 这句话必须在最前面！放行浏览器的 OPTIONS 预检请求 🚨
-        // ==========================================
+        // 放行浏览器的 OPTIONS 预检请求
         if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
-            // 给 OPTIONS 请求加上允许跨域的响应头
-            response.setHeader("Access-Control-Allow-Origin", "*");
-            response.setHeader("Access-Control-Allow-Methods", "POST, GET, OPTIONS, DELETE, PUT");
-            response.setHeader("Access-Control-Allow-Headers", "token, Content-Type");
             response.setStatus(HttpServletResponse.SC_OK);
-            return false; // 直接拦截返回，不往下执行 Token 校验
+            return false;
         }
 
-        // 1. 放行 OPTIONS 请求 (浏览器跨域预检，这个必须放行)
-        if ("OPTIONS".equals(request.getMethod())) {
-            return true;
-        }
+        // 1. 从请求头中获取 Token
+        // 优先读取标准 Authorization: Bearer <token>
+        // 兼容旧版 token: <token>
+        String token = extractToken(request);
 
-        // 2. 从请求头里拿 Token
-        // 前端约定: Header 里的 key 叫 "token"
-        String token = request.getHeader("token");
-
-        // 3. 如果没带 Token，或者 Token 是假的
+        // 2. 验证 Token
         if (StringUtils.isEmpty(token)) {
             return noLoginResponse(response);
         }
@@ -45,16 +35,39 @@ public class LoginInterceptor implements HandlerInterceptor {
             return noLoginResponse(response);
         }
 
-        // 4. 验证通过，放行！
-        // 可以把用户名存进去，后面 Controller 如果要用
+        // 3. 验证通过，将用户名存入请求属性
         request.setAttribute("currentUser", claims.get("username"));
         return true;
     }
 
-    // 告诉前端：你没登录 (返回 401)
+    /**
+     * 从请求头提取 Token
+     * 支持格式：
+     *   Authorization: Bearer <token>
+     *   token: <token> (旧版兼容)
+     */
+    private String extractToken(HttpServletRequest request) {
+        // 标准 Bearer Token
+        String authHeader = request.getHeader("Authorization");
+        if (StringUtils.isNotBlank(authHeader) && authHeader.startsWith("Bearer ")) {
+            return authHeader.substring(7).trim();
+        }
+
+        // 旧版兼容
+        String tokenHeader = request.getHeader("token");
+        if (StringUtils.isNotBlank(tokenHeader)) {
+            return tokenHeader.trim();
+        }
+
+        return null;
+    }
+
+    /**
+     * 返回未登录响应
+     */
     private boolean noLoginResponse(HttpServletResponse response) throws Exception {
         response.setContentType("application/json;charset=utf-8");
-        // 返回一段 JSON 给前端，前端看到 code=401 就会自动跳到登录页
+        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.getWriter().write("{\"code\":401, \"msg\":\"未登录或令牌失效\", \"data\":null}");
         return false;
     }

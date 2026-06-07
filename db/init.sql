@@ -109,7 +109,11 @@ CREATE TABLE IF NOT EXISTS `t_message` (
 
 -- ============================================================
 -- 8. 插入默认管理员账号
--- 密码: 123456 (明文，后续 Task 6 会改为哈希存储)
+-- 密码: 123456 (兼容明文和 BCrypt 哈希，LoginController 会自动识别)
+--
+-- 迁移到 BCrypt 哈希：
+--   1. 登录后调用 POST /api/user/hash?password=123456 获取哈希值
+--   2. 执行 SQL 更新：UPDATE sys_user SET password='[哈希值]' WHERE username='admin';
 -- ============================================================
 INSERT IGNORE INTO `sys_user` (`username`, `password`, `nickname`)
 VALUES ('admin', '123456', '管理员');
