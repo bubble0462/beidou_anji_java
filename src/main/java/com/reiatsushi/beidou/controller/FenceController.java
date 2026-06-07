@@ -14,7 +14,6 @@ import java.util.List;
 @Slf4j
 @RestController
 @RequestMapping("/fence")
-@CrossOrigin
 public class FenceController {
 
     @Autowired

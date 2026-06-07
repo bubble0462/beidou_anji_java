@@ -10,7 +10,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/alarm")
-@CrossOrigin
 public class AlarmController {
 
     @Autowired

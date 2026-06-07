@@ -11,7 +11,6 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/gateway")
-@CrossOrigin
 public class GatewayController {
 
     @Autowired

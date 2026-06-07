@@ -10,7 +10,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/device") // 接口前缀
-@CrossOrigin // 允许跨域 (重要！否则Vue访问会报错)
 public class DeviceController {
 
     @Autowired
