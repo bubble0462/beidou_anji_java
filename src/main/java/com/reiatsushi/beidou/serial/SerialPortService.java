@@ -14,16 +14,22 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 @Service
 public class SerialPortService {
+
     @Autowired
     private SerialPortConfig config;
 
@@ -41,29 +47,95 @@ public class SerialPortService {
     private SerialPort comPort;
     private StringBuilder serialBuffer = new StringBuilder();
 
+    // Task 4 新增：串口状态管理
+    private final AtomicBoolean isConnected = new AtomicBoolean(false);
+    private final ExecutorService reconnectExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "serial-reconnect");
+        t.setDaemon(true);
+        return t;
+    });
+
     @PostConstruct
     public void init() {
+        gatewayStatus.setSerialEnabled(config.isEnable());
+        gatewayStatus.setSerialPortName(config.getPortName());
+
         if (!config.isEnable()) {
-            log.warn("串口功能已禁用。");
+            log.warn("串口功能已禁用（project.serial.enable=false）");
+            gatewayStatus.setSerialStatus("DISABLED");
             return;
+        }
+
+        openPort();
+    }
+
+    /**
+     * 打开串口（支持重连调用）
+     */
+    public synchronized boolean openPort() {
+        if (isConnected.get() && comPort != null && comPort.isOpen()) {
+            log.debug("串口已经是打开状态");
+            return true;
         }
 
         try {
             comPort = SerialPort.getCommPort(config.getPortName());
             comPort.setBaudRate(config.getBaudRate());
             comPort.setParity(SerialPort.NO_PARITY);
-            comPort.setNumDataBits(8);
-            comPort.setNumStopBits(SerialPort.ONE_STOP_BIT);
+            comPort.setNumDataBits(config.getDataBits());
+            comPort.setNumStopBits(config.getStopBits() == 1 ? SerialPort.ONE_STOP_BIT : SerialPort.TWO_STOP_BITS);
 
             if (comPort.openPort()) {
-                log.info("成功打开串口: {}, 波特率: {}", config.getPortName(), config.getBaudRate());
+                log.info("✅ 串口打开成功: {}, 波特率: {}", config.getPortName(), config.getBaudRate());
+                isConnected.set(true);
+                gatewayStatus.setSerialStatus("CONNECTED");
+                gatewayStatus.setSerialErrorMsg("");
+                gatewayStatus.setReconnectAttempts(0);
                 startListening();
+                return true;
             } else {
-                log.error("打开串口失败: {}", config.getPortName());
+                String err = "串口打开失败，可能被其他程序占用或端口不存在";
+                log.error("❌ {}: {}", err, config.getPortName());
+                gatewayStatus.setSerialStatus("ERROR");
+                gatewayStatus.setSerialErrorMsg(err);
+                return false;
             }
         } catch (Exception e) {
-            log.error("串口初始化异常: ", e);
+            String err = "串口初始化异常: " + e.getMessage();
+            log.error("❌ {}", err, e);
+            gatewayStatus.setSerialStatus("ERROR");
+            gatewayStatus.setSerialErrorMsg(err);
+            return false;
         }
+    }
+
+    /**
+     * 定时重连任务（每 30 秒检查一次）
+     */
+    @Scheduled(fixedDelay = 30000)
+    public void scheduledReconnect() {
+        if (!config.isEnable()) return;
+        if (isConnected.get() && comPort != null && comPort.isOpen()) return;
+
+        int attempts = gatewayStatus.getReconnectAttempts();
+        if (attempts >= GatewayStatus.MAX_RECONNECT_ATTEMPTS) {
+            if (attempts == GatewayStatus.MAX_RECONNECT_ATTEMPTS) {
+                log.error("串口重连已达最大次数({})，停止自动重连，请检查硬件连接",
+                        GatewayStatus.MAX_RECONNECT_ATTEMPTS);
+                gatewayStatus.setSerialStatus("ERROR");
+                gatewayStatus.setSerialErrorMsg("重连次数超限，请检查串口设备和连接");
+            }
+            return;
+        }
+
+        gatewayStatus.setReconnectAttempts(attempts + 1);
+        log.info("尝试第 {} 次重连串口...", gatewayStatus.getReconnectAttempts());
+
+        reconnectExecutor.submit(() -> {
+            if (openPort()) {
+                log.info("串口重连成功");
+            }
+        });
     }
 
     private List<JSONObject> generatePolygonFromCircle(double centerLat, double centerLng, double radiusMeters, int numPoints) {
@@ -96,38 +168,96 @@ public class SerialPortService {
             public void serialEvent(com.fazecast.jSerialComm.SerialPortEvent event) {
                 if (event.getEventType() != SerialPort.LISTENING_EVENT_DATA_AVAILABLE) return;
 
-                byte[] newData = new byte[comPort.bytesAvailable()];
-                comPort.readBytes(newData, newData.length);
-                String chunk = new String(newData, StandardCharsets.UTF_8);
+                try {
+                    int bytesAvailable = comPort.bytesAvailable();
+                    if (bytesAvailable <= 0) return;
 
-                serialBuffer.append(chunk);
+                    byte[] newData = new byte[bytesAvailable];
+                    int read = comPort.readBytes(newData, newData.length);
+                    if (read <= 0) return;
 
-                int newlineIndex;
-                while ((newlineIndex = serialBuffer.indexOf("\n")) != -1) {
-                    String completeFrame = serialBuffer.substring(0, newlineIndex).trim();
-                    serialBuffer.delete(0, newlineIndex + 1);
+                    String chunk = new String(newData, 0, read, StandardCharsets.UTF_8);
+                    serialBuffer.append(chunk);
 
-                    if (!completeFrame.isEmpty()) {
-                        if (completeFrame.startsWith("{")) {
-                            log.debug("【串口完整帧】: {}", completeFrame);
-                            handleReceivedJson(completeFrame);
-                        } else {
-                            log.debug("【串口丢弃的非JSON数据】: {}", completeFrame);
-                        }
-                    }
+                    // 处理缓冲区分帧
+                    processBuffer();
+                } catch (Exception e) {
+                    log.error("串口数据读取异常: ", e);
                 }
             }
         });
     }
-    private double convertNmeaToDecimal(double nmea) {
-        if (nmea == 0) return 0.0;
-        int degrees = (int) (nmea / 100); // 提取度
-        double minutes = nmea - (degrees * 100.0); // 提取分
-        return degrees + (minutes / 60.0); // 拼接
+
+    /**
+     * 处理串口缓冲区，按换行符分帧，处理 JSON 半包/坏包
+     */
+    private void processBuffer() {
+        int newlineIndex;
+        while ((newlineIndex = serialBuffer.indexOf("\n")) != -1) {
+            String completeFrame = serialBuffer.substring(0, newlineIndex).trim();
+            serialBuffer.delete(0, newlineIndex + 1);
+
+            if (completeFrame.isEmpty()) continue;
+
+            // 防缓冲区溢出
+            if (serialBuffer.length() > 65536) {
+                log.warn("串口缓冲区超过 64KB，执行清理");
+                serialBuffer.setLength(0);
+            }
+
+            if (completeFrame.startsWith("{")) {
+                // 检查 JSON 完整性（简单校验：是否有匹配的 }）
+                if (!isJsonComplete(completeFrame)) {
+                    log.warn("收到不完整 JSON 帧，尝试等待后续数据: {}",
+                            completeFrame.substring(0, Math.min(50, completeFrame.length())));
+                    // 将数据放回缓冲区（加回换行符以便再次分割）
+                    serialBuffer.insert(0, completeFrame + "\n");
+                    break;
+                }
+                log.debug("【串口完整帧】: {}", completeFrame);
+                handleReceivedJson(completeFrame);
+            } else {
+                log.debug("【串口丢弃的非JSON数据】: {}", completeFrame);
+            }
+        }
     }
 
+    /**
+     * 简单 JSON 完整性检查
+     */
+    private boolean isJsonComplete(String json) {
+        int openBraces = 0;
+        boolean inString = false;
+        boolean escaped = false;
 
-    // 处理JSON的核心逻辑
+        for (char c : json.toCharArray()) {
+            if (escaped) {
+                escaped = false;
+                continue;
+            }
+            if (c == '\\') {
+                escaped = true;
+                continue;
+            }
+            if (c == '"') {
+                inString = !inString;
+                continue;
+            }
+            if (!inString) {
+                if (c == '{') openBraces++;
+                if (c == '}') openBraces--;
+            }
+        }
+        return openBraces == 0 && !inString;
+    }
+
+    private double convertNmeaToDecimal(double nmea) {
+        if (nmea == 0) return 0.0;
+        int degrees = (int) (nmea / 100);
+        double minutes = nmea - (degrees * 100.0);
+        return degrees + (minutes / 60.0);
+    }
+
     private void handleReceivedJson(String jsonString) {
         try {
             String cleanedJsonString = jsonString.replaceAll("[\\p{Cntrl}]", "");
@@ -143,11 +273,8 @@ public class SerialPortService {
                 }
                 switch (cmd) {
                     case "location": {
-                        // 1. 获取 NMEA 格式的原始坐标
                         double rawLat = data.getDouble("lat");
                         double rawLng = data.getDouble("lng");
-
-                        // 2. 🌟 转换为十进制坐标 (地图需要的格式)
                         double lat = convertNmeaToDecimal(rawLat);
                         double lng = convertNmeaToDecimal(rawLng);
 
@@ -158,7 +285,7 @@ public class SerialPortService {
                         locLog.setCreateTime(new Date());
 
                         locationMapper.insert(locLog);
-                        log.info("📍 位置入库成功 | 设备: {}, 转换后真实坐标: {},{}", deviceId, lat, lng);
+                        log.info("📍 位置入库成功 | 设备: {}, 坐标: {}, {}", deviceId, lat, lng);
                         break;
                     }
                     case "alarm": {
@@ -200,12 +327,12 @@ public class SerialPortService {
                         Integer ackFenceId = data.getInteger("fenceId");
 
                         if ("success".equals(status)) {
-                            log.info("✅ 收到 STM32 回执：电子围栏 (ID:{}) 已在设备端生效！", ackFenceId);
+                            log.info("✅ STM32 回执：围栏 (ID:{}) 生效", ackFenceId);
                             fenceMapper.updateSyncStatus(Long.valueOf(ackFenceId), 1);
                         } else {
                             String mymsg = data.getString("msg");
                             fenceMapper.updateSyncStatus(Long.valueOf(ackFenceId), 2);
-                            log.error("❌ STM32 围栏 (ID:{}) 设置失败，原因: {}", ackFenceId, mymsg);
+                            log.error("❌ STM32 围栏 (ID:{}) 失败: {}", ackFenceId, mymsg);
                         }
                         break;
                     }
@@ -213,46 +340,44 @@ public class SerialPortService {
                         String status = data.getString("status");
                         String target = data.getString("target");
                         if ("submitted".equals(status)) {
-                            log.info("✅ 报文已成功提交给 STM32，目标: {}", target);
+                            log.info("✅ 报文已提交给 STM32，目标: {}", target);
                         } else {
                             log.error("❌ STM32 报文提交失败: {}", data.getString("msg"));
                         }
                         break;
                     }
-                    // 🌟 STM32主动请求同步所有围栏
                     case "get_fences": {
-                        log.info("🔄 收到STM32的围栏同步请求，开始下发...");
+                        log.info("🔄 收到STM32围栏同步请求，开始下发...");
                         List<Fence> allFences = fenceMapper.selectAll();
                         for (Fence fence : allFences) {
                             sendFenceToSTM32(fence);
-                            try { Thread.sleep(500); } catch (InterruptedException e) {}
+                            try { Thread.sleep(500); } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                            }
                         }
-                        log.info("✅ 所有围栏下发完毕，共 {} 条。", allFences.size());
+                        log.info("✅ 围栏下发完毕，共 {} 条", allFences.size());
                         break;
                     }
-                    // ==========================================
-                    // 🌟 适配 STM32 FreeRTOS 的系统包
-                    // ==========================================
                     case "heartbeat": {
                         int uptime = data.getIntValue("uptime");
                         String status = data.getString("status");
-                        log.info("💓 收到心跳 | 设备运行正常，已连续开机 {} 秒，网络状态: {}", uptime, status);
+                        log.info("💓 心跳 | 设备运行 {} 秒，状态: {}", uptime, status);
                         break;
                     }
                     case "bd_signal": {
                         int score = data.getIntValue("score");
                         String status = data.getString("status");
-                        log.info("📡 北斗信号刷新 | 强度评分: {}, 状态: {}", score, status);
+                        log.info("📡 北斗信号 | 评分: {}, 状态: {}", score, status);
                         if (gatewayStatus != null) {
                             gatewayStatus.setSignalLevel(status + " (" + score + ")");
-                            gatewayStatus.setLastUpdateTime(new java.text.SimpleDateFormat("HH:mm:ss").format(new Date()));
+                            gatewayStatus.setLastUpdateTime(new SimpleDateFormat("HH:mm:ss").format(new Date()));
                         }
                         break;
                     }
                     case "bd_card": {
                         String ic = data.getString("ic");
                         int pindu = data.getIntValue("pindu");
-                        log.info("💳 读取到北斗本机卡号: {}, 默认发送频度: {}秒", ic, pindu);
+                        log.info("💳 北斗卡号: {}, 频度: {}秒", ic, pindu);
                         if (gatewayStatus != null) {
                             gatewayStatus.setLocalCardId(ic);
                         }
@@ -265,7 +390,7 @@ public class SerialPortService {
                     }
                     case "log": {
                         String msg = data.getString("msg");
-                        log.debug("🛠️ STM32 底层抓包/日志: {}", msg);
+                        log.debug("🛠️ STM32 日志: {}", msg);
                         break;
                     }
                     default:
@@ -273,35 +398,29 @@ public class SerialPortService {
                         break;
                 }
             } else {
-                log.warn("收到一个无法识别的JSON格式: {}", jsonString);
+                log.warn("收到无法识别的JSON: {}", jsonString);
             }
         } catch (Exception e) {
-            log.error("解析STM32发来的JSON失败: {}", jsonString, e);
+            log.error("解析JSON失败: {}", jsonString, e);
         }
     }
 
-
-    /**
-     * 【重构升级】下发 JSON 格式的围栏给 STM32
-     */
     public void sendFenceToSTM32(Fence fence) {
-        if (comPort == null || !comPort.isOpen()) {
-            log.error("串口未打开，发送围栏失败！");
-            return;
-        }
+        if (!checkPortOpen()) return;
 
         JSONObject json = new JSONObject();
         json.put("cmd", "set_fence");
         json.put("id", fence.getId());
         json.put("deviceId", fence.getDeviceId());
-        json.put("type", 2); // 统一转为多边形
+        json.put("type", 2);
 
         JSONArray pointsArray = new JSONArray();
-        if (fence.getType() == 1) { // 圆形离散化
-            log.info("圆形围栏检测到，自动离散化为36边形...");
-            List<JSONObject> points = generatePolygonFromCircle(fence.getCenterLat(), fence.getCenterLng(), fence.getRadius(), 36);
+        if (fence.getType() == 1) {
+            log.info("圆形围栏离散化为36边形...");
+            List<JSONObject> points = generatePolygonFromCircle(
+                    fence.getCenterLat(), fence.getCenterLng(), fence.getRadius(), 36);
             pointsArray.addAll(points);
-        } else { // 原本就是多边形
+        } else {
             try {
                 JSONArray parsedPoints = JSON.parseArray(fence.getPointsJson());
                 pointsArray.addAll(parsedPoints);
@@ -312,73 +431,95 @@ public class SerialPortService {
         }
         json.put("points", pointsArray);
 
-        String jsonCommand = json.toJSONString() + "\r\n";
-        byte[] bytesToSend = jsonCommand.getBytes(StandardCharsets.UTF_8);
-        comPort.writeBytes(bytesToSend, bytesToSend.length);
-        log.info("已下发设置围栏指令: {}", jsonCommand.trim());
+        sendJson(json);
     }
 
-    /**
-     * 【重构升级】下发 JSON 格式的删除围栏指令
-     */
     public void sendDeleteFenceCommand(Long fenceId) {
-        if (comPort == null || !comPort.isOpen()) {
-            log.error("串口未打开，发送删除围栏指令失败！");
-            return;
-        }
+        if (!checkPortOpen()) return;
 
         JSONObject json = new JSONObject();
         json.put("cmd", "del_fence");
         json.put("id", fenceId);
 
-        String jsonCommand = json.toJSONString() + "\r\n";
-        byte[] bytesToSend = jsonCommand.getBytes(StandardCharsets.UTF_8);
-        comPort.writeBytes(bytesToSend, bytesToSend.length);
-        log.info("已下发删除围栏指令: {}", jsonCommand.trim());
+        sendJson(json);
     }
 
-    /**
-     * 【重构升级】下发 JSON 格式的短报文发送请求
-     */
     public boolean sendMessageToMarine(String targetDeviceId, String content) {
         if (!gatewayStatus.isAllowSend()) {
+            log.warn("发送权限已关闭，拒绝发送短报文");
             return false;
         }
-        if (comPort == null || !comPort.isOpen()) {
-            return false;
-        }
+        if (!checkPortOpen()) return false;
 
         JSONObject json = new JSONObject();
         json.put("cmd", "send_msg");
         json.put("target", targetDeviceId);
         json.put("content", content);
 
-        String jsonCommand = json.toJSONString() + "\r\n";
-        byte[] bytesToSend = jsonCommand.getBytes(StandardCharsets.UTF_8);
-        comPort.writeBytes(bytesToSend, bytesToSend.length);
-        log.info("已下发短报文发送指令: {}", jsonCommand.trim());
-        return true;
+        return sendJson(json);
     }
 
     public void sendRebootCommand() {
-        if (comPort == null || !comPort.isOpen()) {
-            throw new RuntimeException("串口未连接，无法发送重启指令！");
+        if (!checkPortOpen()) {
+            throw new RuntimeException("串口未连接，无法发送重启指令");
         }
 
         JSONObject json = new JSONObject();
         json.put("cmd", "reboot");
 
-        String jsonCommand = json.toJSONString() + "\r\n";
-        byte[] bytesToSend = jsonCommand.getBytes(StandardCharsets.UTF_8);
-        comPort.writeBytes(bytesToSend, bytesToSend.length);
-        log.info("已下发远程重启指令: {}", jsonCommand.trim());
+        sendJson(json);
+    }
+
+    /**
+     * 统一 JSON 发送方法
+     */
+    private boolean sendJson(JSONObject json) {
+        if (comPort == null || !comPort.isOpen()) {
+            log.error("串口未打开，发送失败");
+            return false;
+        }
+
+        try {
+            String jsonCommand = json.toJSONString() + "\r\n";
+            byte[] bytesToSend = jsonCommand.getBytes(StandardCharsets.UTF_8);
+            int written = comPort.writeBytes(bytesToSend, bytesToSend.length);
+            if (written > 0) {
+                log.info("📤 发送: {}", jsonCommand.trim());
+                return true;
+            } else {
+                log.error("串口写入返回 0 字节");
+                return false;
+            }
+        } catch (Exception e) {
+            log.error("串口发送异常: ", e);
+            return false;
+        }
+    }
+
+    /**
+     * 检查串口是否打开，未打开则尝试打开
+     */
+    private boolean checkPortOpen() {
+        if (comPort != null && comPort.isOpen()) return true;
+
+        log.warn("串口未打开，尝试重新打开...");
+        return openPort();
+    }
+
+    /**
+     * 获取串口连接状态
+     */
+    public boolean isPortOpen() {
+        return comPort != null && comPort.isOpen();
     }
 
     @PreDestroy
     public void close() {
+        isConnected.set(false);
         if (comPort != null && comPort.isOpen()) {
             comPort.closePort();
-            log.info("成功关闭串口: {}", config.getPortName());
+            log.info("串口已关闭: {}", config.getPortName());
         }
+        reconnectExecutor.shutdown();
     }
 }
