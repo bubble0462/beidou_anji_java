@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.reiatsushi.beidou.mapper.FenceMapper">
+
+    <resultMap id="BaseResultMap" type="com.reiatsushi.beidou.entity.Fence">
+        <id column="id" property="id"/>
+        <result column="device_id" property="deviceId"/>
+        <result column="name" property="name"/>
+        <result column="type" property="type"/>
+        <result column="center_lat" property="centerLat"/>
+        <result column="center_lng" property="centerLng"/>
+        <result column="radius" property="radius"/>
+        <result column="points_json" property="pointsJson"/>
+        <result column="sync_status" property="syncStatus"/>
+        <result column="is_enable" property="isEnable"/>
+    </resultMap>
+
+    <!-- 查围栏 -->
+    <select id="selectByDeviceId" resultMap="BaseResultMap">
+        SELECT * FROM t_fence WHERE device_id = #{deviceId} LIMIT 1
+    </select>
+
+    <!-- 删旧围栏 -->
+    <delete id="deleteByDeviceId">
+        DELETE FROM t_fence WHERE device_id = #{deviceId}
+    </delete>
+
+    <!-- 插入新围栏 -->
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO t_fence
+        (device_id, name, type, center_lat, center_lng, radius, points_json, sync_status, is_enable)
+        VALUES
+            (#{deviceId}, #{name}, #{type}, #{centerLat}, #{centerLng}, #{radius}, #{pointsJson}, 0, 1)
+    </insert>
+
+    <!-- 更新同步状态 -->
+    <update id="updateSyncStatus">
+        UPDATE t_fence SET sync_status = #{status} WHERE id = #{id}
+    </update>
+
+    <!-- 查围栏列表 -->
+    <select id="selectListByDeviceId" resultMap="BaseResultMap">
+        SELECT * FROM t_fence WHERE device_id = #{deviceId}
+    </select>
+
+    <!-- 查所有围栏 -->
+    <select id="selectAll" resultMap="BaseResultMap">
+        SELECT * FROM t_fence WHERE is_enable = 1
+    </select>
+
+    <!-- 🌟 新增：根据主键 ID 删除 -->
+    <delete id="deleteById">
+        DELETE FROM t_fence WHERE id = #{id}
+    </delete>
+    <!-- 🌟 新增：重置所有围栏为“待同步” -->
+    <update id="resetAllSyncStatus">
+        UPDATE t_fence SET sync_status = 0
+    </update>
+</mapper>

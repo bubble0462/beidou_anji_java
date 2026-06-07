@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.reiatsushi.beidou.mapper.MessageMapper">
+
+    <resultMap id="BaseResultMap" type="com.reiatsushi.beidou.entity.Message">
+        <id column="id" property="id"/>
+        <result column="device_id" property="deviceId"/>
+        <result column="direction" property="direction"/>
+        <result column="content" property="content"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <insert id="insert">
+        INSERT INTO t_message (device_id, direction, content, create_time)
+        VALUES (#{deviceId}, #{direction}, #{content}, NOW())
+    </insert>
+
+    <select id="selectListByDeviceIdAndDirection" resultMap="BaseResultMap">
+        SELECT * FROM t_message
+        <where>
+            <if test="deviceId != null and deviceId != ''">
+                AND device_id = #{deviceId}
+            </if>
+            <if test="direction != null">
+                AND direction = #{direction}
+            </if>
+        </where>
+        ORDER BY create_time DESC
+    </select>
+</mapper>

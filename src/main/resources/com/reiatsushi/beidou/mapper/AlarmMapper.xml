@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.reiatsushi.beidou.mapper.AlarmMapper">
+
+    <resultMap id="BaseResultMap" type="com.reiatsushi.beidou.entity.FenceAlarm">
+        <id column="id" property="id"/>
+        <result column="device_id" property="deviceId"/>
+        <result column="alarm_type" property="alarmType"/>
+        <result column="fence_id" property="fenceId"/>
+        <result column="lat" property="lat"/>
+        <result column="lng" property="lng"/>
+        <result column="create_time" property="alarmTime"/>
+        <!-- fence_name 映射到实体的 fenceName 字段 -->
+        <result column="fence_name" property="fenceName"/>
+    </resultMap>
+
+    <insert id="insert">
+        INSERT INTO t_alarm (device_id, alarm_type, fence_id, lat, lng, create_time)
+        VALUES (#{deviceId}, #{alarmType}, #{fenceId}, #{lat}, #{lng}, NOW())
+    </insert>
+
+    <select id="selectListByDeviceId" resultMap="BaseResultMap">
+        SELECT
+            a.*,
+            f.name AS fence_name
+        FROM t_alarm a
+                 LEFT JOIN t_fence f ON a.fence_id = f.id
+        WHERE a.device_id = #{deviceId}
+        ORDER BY a.create_time DESC
+    </select>
+</mapper>

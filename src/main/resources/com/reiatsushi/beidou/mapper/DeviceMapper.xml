@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!-- namespace必须对应上面的Java接口全名 -->
+<mapper namespace="com.reiatsushi.beidou.mapper.DeviceMapper">
+
+    <!-- 结果映射：把数据库的下划线字段映射到Java的驼峰字段 -->
+    <resultMap id="BaseResultMap" type="com.reiatsushi.beidou.entity.Device">
+        <id column="id" property="id" />
+        <result column="device_id" property="deviceId" />
+        <result column="name" property="name" />
+        <result column="owner" property="owner" />
+        <result column="phone" property="phone" />
+        <result column="status" property="status" />
+        <result column="last_active_time" property="lastActiveTime" />
+    </resultMap>
+
+    <!-- 1. 查询列表 -->
+    <select id="selectAll" resultMap="BaseResultMap">
+        SELECT * FROM t_device ORDER BY id DESC
+    </select>
+
+    <!-- 2. 根据卡号查 -->
+    <select id="selectByDeviceId" resultMap="BaseResultMap">
+        SELECT * FROM t_device WHERE device_id = #{deviceId}
+    </select>
+
+    <!-- 3. 插入 -->
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO t_device (device_id, name, owner, phone, status, last_active_time)
+        VALUES (#{deviceId}, #{name}, #{owner}, #{phone}, 0, NOW())
+    </insert>
+
+    <!-- 4. 更新状态 -->
+    <update id="updateStatus">
+        UPDATE t_device SET status = #{status}, last_active_time = NOW()
+        WHERE device_id = #{deviceId}
+    </update>
+
+</mapper>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.reiatsushi.beidou.mapper.LocationMapper">
+
+    <resultMap id="BaseResultMap" type="com.reiatsushi.beidou.entity.LocationLog">
+        <id column="id" property="id"/>
+        <result column="device_id" property="deviceId"/>
+        <result column="lat" property="lat"/>
+        <result column="lng" property="lng"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <insert id="insert">
+        INSERT INTO t_location_log (device_id, lat, lng, create_time)
+        VALUES (#{deviceId}, #{lat}, #{lng}, NOW())
+    </insert>
+
+    <!-- 查最新一条：按时间倒序排，取第1个 -->
+    <select id="selectLatest" resultMap="BaseResultMap">
+        SELECT * FROM t_location_log
+        WHERE device_id = #{deviceId}
+        ORDER BY create_time DESC
+            LIMIT 1
+    </select>
+
+    <select id="selectHistory" resultMap="BaseResultMap">
+        SELECT * FROM t_location_log
+        WHERE device_id = #{deviceId}
+        ORDER BY create_time ASC
+            LIMIT 2000
+    </select>
+</mapper>
